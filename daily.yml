@@ -1,0 +1,43 @@
+name: 매일 수집하고 웹앱 배포
+on:
+  schedule:
+    - cron: "12 23 * * *" # 매일 08:12 한국시간. GitHub 사정으로 늦어질 수 있다
+  workflow_dispatch:
+  push:
+    branches: [main]
+permissions:
+  contents: write
+  pages: write
+  id-token: write
+concurrency:
+  group: pages
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.13"
+      - run: pip install openpyxl
+      - name: 수치 수집
+        id: collect
+        continue-on-error: true # 전부 실패해도 이전 값으로 화면은 배포한다
+        run: python3 collect.py site/data.json
+      - name: 바뀐 수치 저장
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add site/data.json
+          git diff --cached --quiet || { git commit -m "수치 갱신" && git push; }
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: site
+      - id: deploy
+        uses: actions/deploy-pages@v5
+      - name: 수집이 전부 실패했으면 알림
+        if: steps.collect.outcome == 'failure'
+        run: exit 1
